@@ -19,6 +19,7 @@ def get_login_page_html(error: str = "") -> str:
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kirish | Instagram CRM — Xalqaro Turizm Akademiyasi</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📸</text></svg>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -3539,14 +3540,12 @@ def get_admin_dashboard_html(settings: dict, campaigns: list, clients: list, rec
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Instagram CRM — Xalqaro Turizm Akademiyasi</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📸</text></svg>">
     <!-- Preconnect tezkor shriftlar uchun -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Og'ir kutubxonalar orqa fonda yuklanadi (sahifa ochilishini qotirmaydi) -->
-    <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <style>
         body {{ font-family: 'Plus Jakarta Sans', sans-serif; }}
         .tab-btn.active {{
@@ -4729,7 +4728,10 @@ def get_admin_dashboard_html(settings: dict, campaigns: list, clients: list, rec
 
         function initOrUpdateAnalyticsCharts() {{
             if (typeof Chart === 'undefined') {{
-                console.warn('Chart.js kutubxonasi hali yuklanmadi');
+                const s = document.createElement('script');
+                s.src = 'https://cdn.jsdelivr.net/npm/chart.js';
+                s.onload = () => {{ initOrUpdateAnalyticsCharts(); }};
+                document.head.appendChild(s);
                 return;
             }}
             if (chartsInitialized) {{

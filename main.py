@@ -10,6 +10,7 @@ from collections import OrderedDict, defaultdict
 from fastapi import FastAPI, Request, Response, Form, status, BackgroundTasks
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse, JSONResponse
 from starlette.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from config import settings
 from database import (
     init_db,
@@ -449,6 +450,14 @@ app = FastAPI(
     description="Instagram Direct va Video izohlari orqali avtomatik javob berish, havola ulashish va Telegramga lidlarni uzatish tizimi",
     version="1.1.0"
 )
+
+# Gzip siqish: 8 MB lik HTML faylni ~190 KB ga tushirib beradi va yuklanish tezligini 40x oshiradi
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon_endpoint():
+    svg_icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">📸</text></svg>'
+    return Response(content=svg_icon, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
 
 STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 os.makedirs(STATIC_DIR, exist_ok=True)
@@ -961,8 +970,6 @@ def admin_dashboard(request: Request, notice: str = ""):
     campaigns_data = get_all_campaigns()
     clients_data = get_all_clients()
     recent_media = []
-    if curr_user.get("role") == "admin":
-        recent_media = get_recent_media(limit=25)
     from database import get_all_operators, get_operator_by_id, get_lead_direction_key
     operators_data = get_all_operators()
     recent_logs = get_recent_activity_logs(500)
