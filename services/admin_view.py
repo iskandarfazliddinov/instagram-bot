@@ -1661,6 +1661,38 @@ def get_admin_dashboard_html(settings: dict, campaigns: list, clients: list, rec
     ai_followup_enabled = settings.get("ai_followup_enabled", "1") == "1"
     ai_followup_checked = "checked" if ai_followup_enabled else ""
     ai_followup_delay = str(settings.get("ai_followup_delay_minutes", "30"))
+    auto_reply_enabled = settings.get("auto_reply_enabled", "0") == "1"
+    auto_reply_checked = "checked" if auto_reply_enabled else ""
+
+    if is_admin or is_supervisor:
+        if auto_reply_enabled:
+            auto_reply_header_badge = (
+                '<button type="button" id="headerAutoReplyBtn" onclick="toggleAutoReply()" '
+                'class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100 transition shadow-2xs cursor-pointer" '
+                'title="Avtomatik javob berishni vaqtincha to\'xtatish uchun bosing">'
+                '<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> '
+                '<span>● Avto-javob: Faol</span></button>'
+            )
+        else:
+            auto_reply_header_badge = (
+                '<button type="button" id="headerAutoReplyBtn" onclick="toggleAutoReply()" '
+                'class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-300 hover:bg-rose-100 transition shadow-2xs cursor-pointer" '
+                'title="Avtomatik javob berishni qayta yoqish uchun bosing">'
+                '<span class="w-2 h-2 rounded-full bg-rose-500"></span> '
+                '<span>○ Avto-javob: O\'chiq</span></button>'
+            )
+    else:
+        if auto_reply_enabled:
+            auto_reply_header_badge = (
+                '<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">'
+                '<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> Avto-javob: Faol</span>'
+            )
+        else:
+            auto_reply_header_badge = (
+                '<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">'
+                '<span class="w-2 h-2 rounded-full bg-rose-500"></span> Avto-javob: O\'chiq</span>'
+            )
+
     gemini_key = settings.get("gemini_api_key", "").strip()
     if ai_enabled and gemini_key:
         ai_status_badge = "bg-emerald-50 text-emerald-700 border border-emerald-200"
@@ -2867,6 +2899,18 @@ def get_admin_dashboard_html(settings: dict, campaigns: list, clients: list, rec
 
                 <form method="POST" action="/admin/ai/save" class="space-y-6">
                     <div class="space-y-3">
+                        <div class="flex items-center justify-between p-4 bg-amber-50/80 rounded-xl border border-amber-200">
+                            <div>
+                                <label for="auto_reply_enabled" class="text-sm font-bold text-amber-950 cursor-pointer select-none flex items-center gap-2">
+                                    <span>⚡</span> <span>Avtomatik javob bergich (Master Switch)</span>
+                                </label>
+                                <p class="text-xs text-amber-800/85 mt-0.5">
+                                    O'chirilgan holatda bot Instagram Direct, izohlar va ovozli xabarlarga hech qanday avtomatik javob yubormaydi. Mijoz xabarlari bazada to'liq saqlanadi va operatorlarga bildirishnoma boradi.
+                                </p>
+                            </div>
+                            <input type="checkbox" id="auto_reply_enabled" name="auto_reply_enabled" value="1" {auto_reply_checked} class="w-5 h-5 text-purple-600 rounded focus:ring-purple-500 cursor-pointer">
+                        </div>
+
                         <div class="flex items-center gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200">
                             <input type="checkbox" id="ai_enabled" name="ai_enabled" value="1" {ai_checked} class="w-5 h-5 text-purple-600 rounded focus:ring-purple-500 cursor-pointer">
                             <label for="ai_enabled" class="text-sm font-semibold text-slate-800 cursor-pointer select-none">
@@ -3566,9 +3610,7 @@ def get_admin_dashboard_html(settings: dict, campaigns: list, clients: list, rec
                 <div>
                     <div class="flex items-center gap-2.5">
                         <h1 class="text-xl font-extrabold text-slate-900 tracking-tight">Instagram CRM</h1>
-                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold {ai_status_badge}">
-                            {ai_status_text}
-                        </span>
+                        {auto_reply_header_badge}
                         {user_role_badge}
                     </div>
                     <p class="text-xs text-slate-500 font-medium">Xalqaro Turizm Akademiyasi (Samarqand kampusi) — Lidlar va Muloqot Boshqaruvi</p>
@@ -5367,6 +5409,43 @@ def get_admin_dashboard_html(settings: dict, campaigns: list, clients: list, rec
                 toast.classList.remove('translate-y-0', 'opacity-100');
                 toast.classList.add('translate-y-24', 'opacity-0');
             }}, 2800);
+        }}
+
+        async function toggleAutoReply() {{
+            const btn = document.getElementById('headerAutoReplyBtn');
+            if (!btn) return;
+            const oldHtml = btn.innerHTML;
+            btn.innerHTML = '⏳ Saqlanmoqda...';
+            btn.disabled = true;
+            try {{
+                const resp = await fetch('/admin/toggle-auto-reply', {{
+                    method: 'POST',
+                    headers: {{'Content-Type': 'application/json'}}
+                }});
+                const data = await resp.json();
+                if (data.status === 'success') {{
+                    showToast(data.message || 'Muvaffaqiyatli saqlandi');
+                    if (data.enabled) {{
+                        btn.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-300 hover:bg-emerald-100 transition shadow-2xs cursor-pointer";
+                        btn.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span> <span>● Avto-javob: Faol</span>';
+                        btn.title = "Avtomatik javob berishni vaqtincha to\\'xtatish uchun bosing";
+                    }} else {{
+                        btn.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-300 hover:bg-rose-100 transition shadow-2xs cursor-pointer";
+                        btn.innerHTML = '<span class="w-2 h-2 rounded-full bg-rose-500"></span> <span>○ Avto-javob: O\\'chiq</span>';
+                        btn.title = "Avtomatik javob berishni qayta yoqish uchun bosing";
+                    }}
+                    const tabCheckbox = document.getElementById('auto_reply_enabled');
+                    if (tabCheckbox) tabCheckbox.checked = !!data.enabled;
+                }} else {{
+                    showToast("⚠️ " + (data.message || "Xatolik yuz berdi"));
+                    btn.innerHTML = oldHtml;
+                }}
+            }} catch (err) {{
+                showToast("⚠️ Aloqa xatoligi: " + err);
+                btn.innerHTML = oldHtml;
+            }} finally {{
+                btn.disabled = false;
+            }}
         }}
 
         const LEADS_DATA = {clients_json_data};

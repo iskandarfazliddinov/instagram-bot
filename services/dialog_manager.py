@@ -380,16 +380,18 @@ def process_incoming_message(sender_id: str, user_text: str):
     if upd_payload:
         update_client(sender_id, **upd_payload)
 
-    # AGAR USHBU MIJOZ UCHUN MUTAXASSIS AI NI TO'XTATGAN BO'LSA (INSON / OPERATOR REJIMI):
+    # AGAR AVTO-JAVOB BUTUNLAY O'CHIRILGAN BO'LSA YOKI USHBU MIJOZ UCHUN OPERATOR REJIMI BO'LSA:
     # Sun'iy intellekt va avtomatik bot aralashmaydi va hech qanday avtomatik javob qaytarmaydi!
+    auto_reply_enabled = (get_setting("auto_reply_enabled", "0") == "1")
     is_operator_managed = bool(client.get("ai_paused") in [1, "1", True])
     if not is_operator_managed:
         is_operator_managed = any(m.get("role") in ["manager", "operator"] for m in chat_history_now)
 
-    if is_operator_managed:
-        logger.info(f"Mijoz [{sender_id}] uchun AI to'xtatilgan (Inson / Operator rejimi). AI javob bermaydi. Yangi javob saqlandi.")
+    if not auto_reply_enabled or is_operator_managed:
+        reason = "Avto-javob butunlay o'chirilgan" if not auto_reply_enabled else "Inson / Operator rejimi"
+        logger.info(f"Mijoz [{sender_id}] uchun avto-javob berilmaydi ({reason}). Yangi xabar saqlandi.")
         
-        # Agar telefon raqam yozgan bo'lsa, bazada saqlab qo'yamiz
+        # Agar telefon raqam yozgan bo'lsa, bazada saqlab qo'yamiz va guruhga yangi lid sifatida uzatamiz
         detected_p = extract_phone_number(text_clean)
         upd_kwargs = {
             "unread_reply": 1,
@@ -397,8 +399,24 @@ def process_incoming_message(sender_id: str, user_text: str):
             "unread_reply_at": now_uzb_iso()
         }
         if detected_p:
+            old_p = client.get("phone_number")
             upd_kwargs["phone_number"] = detected_p
+            upd_kwargs["step"] = "completed"
+            upd_kwargs["lead_status"] = "yangi"
             client["phone_number"] = detected_p
+            client["step"] = "completed"
+            client["lead_status"] = "yangi"
+            if client.get("campaign"):
+                upd_kwargs["campaign"] = client.get("campaign")
+            if client.get("source"):
+                upd_kwargs["source"] = client.get("source")
+            if not old_p:
+                try:
+                    from services.telegram import notify_admin_new_lead
+                    source = client.get("source", "Direct")
+                    notify_admin_new_lead(client, source=source)
+                except Exception as ne:
+                    logger.error(f"Avto-javob o'chiq holatda yangi lidni Telegramga uzatishda xatolik: {ne}")
 
         update_client(sender_id, **upd_kwargs)
         client["unread_reply"] = 1
@@ -912,6 +930,27 @@ def process_incoming_comment(comment_id: str, media_id: str, user_id: str, usern
 
     logger.info(f"Yangi haqiqiy mijoz izohi keldi [User: {username}, Media: {media_id}]: {comment_text}")
 
+    auto_reply_enabled = (get_setting("auto_reply_enabled", "0") == "1")
+    if not auto_reply_enabled:
+        logger.info(f"Avto-javob o'chirilgan: izoh [{comment_id}] uchun javob yuborilmaydi (@{username}: «{comment_text}»).")
+        comment_phone = extract_phone_number(comment_text)
+        if comment_phone:
+            client = get_or_create_client(user_id)
+            update_client(
+                user_id,
+                phone_number=comment_phone,
+                lead_status="yangi",
+                username=username or "",
+                last_message=f"Izoh: «{comment_text}»",
+                step="completed"
+            )
+            try:
+                from services.telegram import notify_admin_new_lead
+                notify_admin_new_lead(client, source="Reels izohi")
+            except Exception as ne:
+                logger.error(f"Izohdan olingan lidni yuborishda xato: {ne}")
+        return
+
     from services.instagram import reply_public_comment, send_private_reply_to_comment
 
     # 1. Ushbu video ma'lumotlarini aniqlash (qaysi videoga izoh qoldirganini bilish uchun)
@@ -1099,8 +1138,13 @@ def process_incoming_video_message(sender_id: str, video_title: str = "", video_
         return
 
     # 4. Agar foydalanuvchi shunchaki video/reels yuborgan bo'lsa (hech qanday matnsiz):
-    if client.get("ai_paused") in [1, "1", True]:
-        logger.info(f"Mijoz [{sender_id}] video/reels yubordi, lekin AI to'xtatilgan.")
+    auto_reply_enabled = (get_setting("auto_reply_enabled", "0") == "1")
+    if not auto_reply_enabled or client.get("ai_paused") in [1, "1", True]:
+        reason = "avto-javob o'chirilgan" if not auto_reply_enabled else "AI to'xtatilgan"
+        logger.info(f"Mijoz [{sender_id}] video/reels yubordi, lekin {reason}.")
+        video_label = f"🎬 [Yuborilgan video]: {video_title}" if video_title else "🎬 [Yuborilgan video / Reels]"
+        update_client(sender_id, last_message=video_label, unread_reply=1, unread_reply_text=video_label, unread_reply_at=now_uzb_iso())
+        append_client_chat_history(sender_id, "user", video_label)
         from services.telegram import notify_operator_direct_reply
         notify_operator_direct_reply(client, f"🎬 Video yubordi: «{video_title}»")
         return
@@ -1228,6 +1272,13 @@ def process_incoming_audio_message(sender_id: str, audio_url: str):
         logger.error(f"Audio faylni yuklab olishda tarmoq xatoligi [{sender_id}]: {e}")
 
     if not audio_bytes:
+        if get_setting("auto_reply_enabled", "0") != "1":
+            logger.info(f"Audio yuklab olinmadi va avto-javob o'chiq [{sender_id}]. Xabar yuborilmaydi.")
+            update_client(sender_id, last_message="🎙️ [Ovozli xabar]", unread_reply=1, unread_reply_text="🎙️ [Ovozli xabar]", unread_reply_at=now_uzb_iso())
+            append_client_chat_history(sender_id, "user", "[Ovozli xabar]")
+            from services.telegram import notify_operator_direct_reply
+            notify_operator_direct_reply(client, "🎙️ Ovozli xabar yubordi")
+            return
         fallback_msg = "Ovozli xabaringiz qabul qilindi! 😊 Mutaxassislarimiz siz bilan tezda bog'lanishlari uchun, iltimos, ismingiz va telefon raqamingizni qoldiring:"
         send_message(sender_id, fallback_msg)
         update_client(sender_id, last_message="🎙️ [Ovozli xabar]")
@@ -1296,12 +1347,31 @@ def process_incoming_audio_message(sender_id: str, audio_url: str):
 
         append_client_chat_history(sender_id, "user", f"[Ovozli xabar]: {transcription}" if transcription else "[Ovozli xabar]")
 
-        # AGAR MUTAXASSIS BILAN MULOQOTDA BO'LSA (AI TO'XTATILGAN BO'LSA):
-        if client.get("ai_paused") in [1, "1", True]:
-            logger.info(f"Mijoz [{sender_id}] ovozli xabar yubordi, lekin AI to'xtatilgan. Faqat transkripsiya saqlanadi.")
+        # AGAR MUTAXASSIS BILAN MULOQOTDA BO'LSA YOKI AVTO-JAVOB O'CHIRILGAN BO'LSA:
+        auto_reply_enabled = (get_setting("auto_reply_enabled", "0") == "1")
+        if not auto_reply_enabled or client.get("ai_paused") in [1, "1", True]:
+            reason = "avto-javob o'chirilgan" if not auto_reply_enabled else "AI to'xtatilgan"
+            logger.info(f"Mijoz [{sender_id}] ovozli xabar yubordi, lekin {reason}. Faqat transkripsiya saqlanadi.")
             updates["unread_reply"] = 1
             updates["unread_reply_text"] = display_msg
             updates["unread_reply_at"] = now_uzb_iso()
+
+            if extracted_phone:
+                digits = re.sub(r"\D", "", str(extracted_phone))
+                if len(digits) >= 9:
+                    clean_phone = f"+998{digits[-9:]}" if len(digits) == 9 or (len(digits) == 12 and digits.startswith("998")) else f"+{digits}"
+                    updates["phone_number"] = clean_phone
+                    updates["step"] = "completed"
+                    updates["lead_status"] = "yangi"
+                    client["phone_number"] = clean_phone
+                    client["step"] = "completed"
+                    client["lead_status"] = "yangi"
+                    try:
+                        from services.telegram import notify_admin_new_lead
+                        notify_admin_new_lead(client, source="Direct (Ovozli xabar 🎙️)")
+                    except Exception:
+                        pass
+
             if updates:
                 update_client(sender_id, **updates)
             cid = client.get("id")

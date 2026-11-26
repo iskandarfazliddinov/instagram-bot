@@ -85,7 +85,7 @@ async def run_followup_and_unresponsive_check():
     sent_followups = 0
     sent_unresponsive = 0
     try:
-        if get_setting("ai_followup_enabled", "0") == "1":
+        if get_setting("auto_reply_enabled", "0") == "1" and get_setting("ai_followup_enabled", "0") == "1":
             try:
                 delay_mins = int(get_setting("ai_followup_delay_minutes", "30"))
             except ValueError:
@@ -1103,15 +1103,19 @@ async def remove_campaign(request: Request, campaign_id: int = Form(...)):
 @app.post("/admin/ai/save")
 async def save_ai_settings(
     request: Request,
+    auto_reply_enabled: str = Form(None),
     ai_enabled: str = Form(None),
     ai_followup_enabled: str = Form(None),
     ai_followup_delay_minutes: str = Form("30"),
     gemini_api_key: str = Form(""),
     ai_system_prompt: str = Form("")
 ):
-    """Sun'iy intellekt (Gemini AI) sozlamalarini saqlash"""
+    """Sun'iy intellekt (Gemini AI) va Avto-javob sozlamalarini saqlash"""
     if not is_admin(request):
         return RedirectResponse(url="/admin?notice=Xatolik:+Faqat+Admin+uchun#ai", status_code=status.HTTP_303_SEE_OTHER)
+
+    is_auto_on = "1" if auto_reply_enabled else "0"
+    set_setting("auto_reply_enabled", is_auto_on)
 
     is_on = "1" if ai_enabled else "0"
     set_setting("ai_enabled", is_on)
@@ -1126,11 +1130,31 @@ async def save_ai_settings(
     if ai_system_prompt.strip():
         set_setting("ai_system_prompt", ai_system_prompt.strip())
 
-    msg = "Sun'iy Intellekt sozlamalari muvaffaqiyatli saqlandi!"
+    msg = "Avto-javob va Sun'iy Intellekt sozlamalari muvaffaqiyatli saqlandi!"
     return RedirectResponse(
         url=f"/admin?notice={urllib.parse.quote(msg)}#ai",
         status_code=status.HTTP_303_SEE_OTHER
     )
+
+@app.post("/admin/toggle-auto-reply")
+async def toggle_auto_reply_endpoint(request: Request):
+    """Admin yoki Supervisor uchun avtomatik javob bergichni tezkor yoqish/o'chirish"""
+    user = get_current_user(request)
+    if not user or user.get("role") not in ["admin", "supervisor"]:
+        return JSONResponse({"status": "error", "message": "Ruxsat berilmagan"}, status_code=403)
+
+    current_state = get_setting("auto_reply_enabled", "0")
+    new_state = "0" if current_state == "1" else "1"
+    set_setting("auto_reply_enabled", new_state)
+
+    label = "yoqildi" if new_state == "1" else "o'chirildi"
+    logger.info(f"Avto-javob holati {user.get('name')} tomonidan {label} (yangi holat: {new_state})")
+    return JSONResponse({
+        "status": "success",
+        "enabled": (new_state == "1"),
+        "label": "Faol" if new_state == "1" else "O'chiq",
+        "message": f"Avto-javob muvaffaqiyatli {label}!"
+    })
 
 @app.post("/admin/security/save")
 def save_security_settings(
